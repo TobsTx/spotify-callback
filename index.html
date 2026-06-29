@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Spotify Login — Redirecting...</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: #0a0a0a;
+      font-family: 'Helvetica Neue', Arial, sans-serif;
+      color: #fff;
+    }
+
+    .card {
+      text-align: center;
+      padding: 2.5rem 3rem;
+      border-radius: 16px;
+      background: #111;
+      border: 1px solid #222;
+      max-width: 380px;
+      width: 90%;
+    }
+
+    .icon {
+      width: 56px;
+      height: 56px;
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      margin: 0 auto 1.25rem;
+      font-size: 1.6rem;
+    }
+
+    .icon.loading { background: #1a1a2e; animation: pulse 1.5s ease-in-out infinite; }
+    .icon.success { background: #0d2b1a; }
+    .icon.error   { background: #2b0d0d; }
+
+    @keyframes pulse {
+      0%, 100% { opacity: 1; }
+      50%       { opacity: 0.5; }
+    }
+
+    h1 { font-size: 1.1rem; font-weight: 600; margin-bottom: 0.5rem; }
+
+    p {
+      font-size: 0.85rem;
+      color: #888;
+      line-height: 1.5;
+    }
+
+    .detail {
+      margin-top: 1.25rem;
+      padding: 0.75rem 1rem;
+      border-radius: 8px;
+      background: #1a1a1a;
+      font-size: 0.78rem;
+      color: #555;
+      display: none;
+    }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="icon loading" id="icon">🎵</div>
+    <h1 id="title">Logging you in…</h1>
+    <p id="message">Exchanging your Spotify credentials. This tab will close automatically.</p>
+    <div class="detail" id="detail"></div>
+  </div>
+
+  <script>
+    const icon    = document.getElementById('icon');
+    const title   = document.getElementById('title');
+    const message = document.getElementById('message');
+    const detail  = document.getElementById('detail');
+
+    function showSuccess() {
+      icon.textContent = '✅';
+      icon.className   = 'icon success';
+      title.textContent   = 'Logged in!';
+      message.textContent = 'Returning to your project…';
+    }
+
+    function showError(msg) {
+      icon.textContent = '❌';
+      icon.className   = 'icon error';
+      title.textContent   = 'Login failed';
+      message.textContent = 'Something went wrong. You can close this tab and try again.';
+      detail.style.display = 'block';
+      detail.textContent   = msg;
+    }
+
+    async function run() {
+      const params = new URLSearchParams(window.location.search);
+      const code   = params.get('code');
+      const state  = params.get('state');
+      const error  = params.get('error');
+
+      // Spotify declined the login
+      if (error) {
+        showError('Spotify returned: ' + error);
+        if (window.opener) window.opener.postMessage({ type: 'spotify_error', error }, '*');
+        return;
+      }
+
+      // No code present — just someone visiting the page directly
+      if (!code || !state) {
+        showError('No auth code found in the URL. Did you arrive here by accident?');
+        return;
+      }
+
+      // Decode state payload (contains verifier, clientId, redirectUri)
+      let payload;
+      try {
+        payload = JSON.parse(atob(state));
+      } catch (e) {
+        showError('Could not decode login state. Try logging in again.');
+        return;
+      }
+
+      const { verifier, clientId, redirectUri } = payload;
+
+      // Exchange the authorization code for an access + refresh token
+      try {
+        const res = await fetch('https://accounts.spotify.com/api/token', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+          body: new URLSearchParams({
+            grant_type:    'authorization_code',
+            code,
+            redirect_uri:  redirectUri,
+            client_id:     clientId,
+            code_verifier: verifier,
+          }),
+        });
+
+        const data = await res.json();
+
+        if (data.error) {
+          showError(data.error + ': ' + (data.error_description || ''));
+          if (window.opener) window.opener.postMessage({ type: 'spotify_error', error: data.error }, '*');
+          return;
+        }
+
+        // Success — send token back to TurboWarp window and close
+        showSuccess();
+        if (window.opener) {
+          window.opener.postMessage({ type: 'spotify_token', ...data }, '*');
+          setTimeout(() => window.close(), 1200);
+        } else {
+          // Fallback: no opener (e.g. redirect instead of popup)
+          message.textContent = 'Token received, but this tab could not close itself. Copy the token below and paste it into your project's "Set token" block.';
+          detail.style.display = 'block';
+          detail.textContent   = 'Access token: ' + data.access_token;
+        }
+
+      } catch (err) {
+        showError('Network error: ' + err.message);
+      }
+    }
+
+    run();
+  </script>
+</body>
+</html>
