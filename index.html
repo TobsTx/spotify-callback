@@ -155,7 +155,7 @@
           setTimeout(() => window.close(), 1200);
         } else {
           // Fallback: no opener (e.g. redirect instead of popup)
-          message.textContent = 'Token received, but this tab could not close itself. Copy the token below and paste it into your project's "Set token" block.';
+          message.textContent = "Token received, but this tab could not close itself. Copy the token below and paste it into your project's Set_token block.";
           detail.style.display = 'block';
           detail.textContent   = 'Access token: ' + data.access_token;
         }
